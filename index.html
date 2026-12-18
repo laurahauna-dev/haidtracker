@@ -1,0 +1,103 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Catatan Haid Siswi</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#ffc8d6;--scr:#fde6ec;--card:#fff5f7;--ink:#7d1f47;--mut:#96526b;--deep:#a8295c;--rose:#c94673}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#24101a;--scr:#2e1521;--card:#40202f;--ink:#ffd9e4;--mut:#d39bb0}}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px Poppins,system-ui,sans-serif}
+#app{max-width:460px;margin:auto;min-height:100vh;background:var(--scr);padding:0 16px 96px}
+h1{font-size:23px;line-height:1.3;margin:0}h2{font-size:17px;margin:20px 0 10px}small{color:var(--mut);display:block}
+button,select,input{font:inherit;color:inherit;border:0;border-radius:18px;background:var(--card);padding:9px 14px}
+button{cursor:pointer}button:disabled{opacity:.4}.main{background:var(--deep);color:#fff}
+.hero{margin:0 -16px;padding:26px 20px 22px;border-radius:0 0 34px 34px;color:#fff;background:repeating-radial-gradient(circle at 100% 0,transparent 0 17px,#ffffff1f 18px 19px),linear-gradient(200deg,#d9608a,#9c2454)}
+.hero small{color:#ffe0e9}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.tile{background:var(--rose);color:#fff;border-radius:20px;padding:16px;text-align:center}.tile b{display:block;font-size:28px}
+.row{background:var(--card);border-radius:20px;padding:12px 14px;margin-bottom:9px;display:flex;gap:10px;align-items:center;justify-content:space-between}.row>div:first-child{min-width:0;flex:1}
+.on{background:var(--rose);color:#fff}.on small{color:#fff}
+.strip{display:flex;gap:8px;overflow-x:auto;padding:12px 0}.strip button{flex:none}.day{width:52px;border-radius:28px;padding:12px 0;line-height:1.3}
+.step{display:flex;align-items:center;gap:6px}.step button{width:36px;height:36px;padding:0;background:var(--deep);color:#fff}.step b{width:24px;text-align:center}
+nav{position:fixed;bottom:0;left:0;right:0;max-width:460px;margin:auto;display:flex;background:#9c2454;border-radius:26px 26px 0 0;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
+nav button{flex:1;background:none;color:#ffd0de;padding:8px 0}nav .sel{background:#ffffff2b;color:#fff}
+.tag{font-size:11px;border-radius:10px;padding:3px 9px;background:#8885}.warn{background:var(--deep);color:#fff}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center}.cal span{background:var(--card);border-radius:10px;padding:6px 0}.cal .on{background:var(--rose)}
+#note{padding:8px 0;color:var(--mut);font-size:12px}
+</style></head><body><div id="app"><div id="view"></div><div id="note">Memuat data…</div></div><nav id="nav"></nav>
+<script>
+let KELAS=[],GURU='',antre=0;const AWAL='2026-12-01',AKHIR='2027-06-30';
+const batas=d=>d<AWAL?AWAL:d>AKHIR?AKHIR:d;
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const P=s=>new Date(s+'T12:00'),add=(s,n)=>{const d=P(s);d.setDate(d.getDate()+n);return iso(d)},diff=(a,b)=>Math.round((P(a)-P(b))/864e5);
+const fmt=(s,o={day:'numeric',month:'short'})=>P(s).toLocaleDateString('id-ID',o);
+let DB={},col=null,ready=false,tab='home',kls=0,tgl=batas(iso(new Date())),bln=tgl.slice(0,7),anak=null,q=Promise.resolve();
+const id=(m,k)=>m+'_'+k;
+const get=(k,n,date)=>DB[id(date.slice(0,7),k)]?.[n]?.[date]||0;
+const URL_DATA='https://script.google.com/macros/s/AKfycbx1vWZLEuG5zbTHkEkNzPtTq75gGiEqgbb09exuNAiKiDw8iCKwJaKwMy7HC9d0r_ug/exec';
+const api=(f,...x)=>fetch(URL_DATA,{method:'POST',credentials:'omit',body:JSON.stringify({f,x})}).then(r=>r.json()).then(r=>{if(r.err)throw new Error(r.err);return r.ok});
+const note=s=>$('#note').textContent=s;
+function save(k,n,date,v){
+ if(date<AWAL||date>AKHIR)return;
+ const d=DB[id(date.slice(0,7),k)]||={};d[n]||={};if(v)d[n][date]=v;else delete d[n][date];
+ antre++;note('Menyimpan…');
+ api('simpan',GURU,date,k,n,v).then(()=>{if(!--antre)note('Tersimpan')},()=>{antre--;note('GAGAL menyimpan. Periksa internet, lalu catat ulang.');muat(true)});
+}
+async function muat(paksa){
+ if(!GURU||(antre&&!paksa))return;const r=await api('muat');if(antre&&!paksa)return;
+ KELAS=r.kelas;DB={};r.data.forEach(([t,k,n,v])=>{const d=DB[id(t.slice(0,7),k)]||={};(d[n]||={})[t]=v});ready=true;render();
+}
+function masuk(){
+ $('#view').innerHTML='<div class="hero"><h1>Catatan Haid Siswi</h1><small>Khusus guru perempuan</small></div><h2>Masuk</h2><p><input id="guru" placeholder="Nama Ibu Guru" style="width:100%"></p><button class="main" id="go">Masuk</button>';
+ note('');
+}
+async function cek(g){GURU=g;note('Memuat data…');
+ try{await muat();try{localStorage.setItem('haid',JSON.stringify([g]))}catch(e){}note('Data tersimpan di Google Sheets sekolah')}
+ catch(e){GURU='';masuk();note('Gagal memuat data. Periksa internet.')}}
+function analisis(k,n){
+ const rec={};for(const key in DB)if(key.endsWith('_'+k))Object.assign(rec,DB[key][n]||{});
+ const ep=[],flag=new Set();
+ Object.keys(rec).sort().forEach(t=>{const v=rec[t],start=add(t,1-v),e=ep[ep.length-1];
+  if(e&&Math.abs(diff(start,e.start))<=2){if(Math.abs(diff(start,e.start))>1||v<=e.len)flag.add('Hitungan hari tidak cocok');e.len=Math.max(e.len,v);e.end=t}
+  else{if(e&&start<=e.end)flag.add('Hitungan hari diulang dari awal');ep.push({start,end:t,len:v})}});
+ ep.forEach((e,i)=>{if(e.len>=15)flag.add('Mencapai 15 hari');else if(e.len>7)flag.add('Lebih dari 7 hari');
+  if(i){const c=diff(e.start,ep[i-1].start);e.c=c;if(c<21)flag.add('Jarak siklus '+c+' hari (terlalu dekat)');if(c>45)flag.add('Jarak siklus '+c+' hari (terlalu jauh)')}});
+ return{rec,ep,flag:[...flag],status:!ep.length?'Belum ada catatan':flag.size?'Perlu klarifikasi':ep.length<2?'Data belum cukup':'Normal'};
+}
+const semua=()=>KELAS.flatMap((c,k)=>c.s.map(n=>({k,n,kelas:c.n,...analisis(k,n)})));
+const badge=s=>`<span class="tag ${s=='Perlu klarifikasi'?'warn':''}">${s}</span>`;
+const person=a=>`<button class="row" style="width:100%;text-align:left" data-a="${a.k}|${esc(a.n)}"><div>${esc(a.n)}<small>${a.kelas}${a.flag.length?': '+a.flag.join(', '):''}</small></div>${badge(a.status)}</button>`;
+const pilih=()=>`<div class="strip">${KELAS.map((c,i)=>`<button data-k="${i}" class="${i==kls?'main':''}">${c.n}</button>`).join('')}</div>`;
+const bulan=()=>`<input type="month" min="2026-12" max="2027-06" id="bln" value="${bln}" aria-label="Bulan">`;
+function render(){
+ if(!ready)return;let h='';const all=semua(),now=iso(new Date());
+ if(anak){const a=all.find(x=>x.k==anak[0]&&x.n==anak[1]),d=P(bln+'-01'),days=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
+  h=`<div class="hero"><button data-back>Kembali</button><h1 style="margin-top:12px">${esc(a.n)}</h1><small>${a.kelas}</small></div><h2>${badge(a.status)}</h2><small>${a.flag.join(', ')}</small><h2>Kalender</h2>${bulan()}<p></p><div class="cal">${'<i></i>'.repeat((d.getDay()+6)%7)}${Array.from({length:days},(_,i)=>{const v=a.rec[bln+'-'+String(i+1).padStart(2,'0')];return`<span class="${v?'on':''}">${i+1}<small>${v?'H'+v:'&nbsp;'}</small></span>`}).join('')}</div><h2>Riwayat siklus</h2>${a.ep.slice().reverse().map(e=>`<div class="row"><div>Mulai ${fmt(e.start)}<small>Tercatat sampai hari ke-${e.len}${e.c?', jarak '+e.c+' hari':''}</small></div></div>`).join('')||'<small>Belum ada. Catat dari menu Catat.</small>'}`}
+ else if(tab=='home'){const hari=all.filter(a=>a.rec[now]),cek=all.filter(a=>a.status=='Perlu klarifikasi');
+  h=`<div class="hero"><h1>Assalamu’alaikum, Guru</h1><small>${fmt(now,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</small></div><h2>Ringkasan</h2><div class="grid"><div class="tile"><b>${hari.length}</b>Haid hari ini</div><div class="tile"><b>${cek.length}</b>Perlu klarifikasi</div><div class="tile"><b>${all.filter(a=>Object.keys(a.rec).some(t=>t.startsWith(now.slice(0,7)))).length}</b>Tercatat bulan ini</div><div class="tile"><b>${all.length}</b>Total siswi</div></div><h2>Per kelas</h2>${KELAS.map((c,i)=>`<button class="row" style="width:100%" data-go="${i}"><span>${c.n}</span><small>${hari.filter(a=>a.k==i).length} haid, ${cek.filter(a=>a.k==i).length} perlu dicek</small></button>`).join('')}`}
+ else if(tab=='catat'){h=`<h2>Catat haid harian</h2><input type="date" id="tgl" value="${tgl}" min="${AWAL}" max="${batas(now)}" aria-label="Tanggal"><div class="strip">${[-4,-3,-2,-1,0].map(i=>{const t=add(tgl,i);return`<button class="day ${i?'':'main'}" data-t="${t}">${P(t).getDate()}<br>${fmt(t,{weekday:'short'})}</button>`}).join('')}</div>${pilih()}<small>Tanyakan “Hari ke berapa?” lalu atur angkanya (1–15). Angka 0 berarti tidak haid.</small><p></p>`+KELAS[kls].s.map((n,i)=>{const v=get(kls,n,tgl),y=get(kls,n,add(tgl,-1));return`<div class="row ${v?'on':''}"><div>${esc(n)}${!v&&y&&y<15?`<br><button data-s="${i}" data-v="${y+1}">Masih, hari ke-${y+1}</button>`:''}</div><div class="step"><button data-s="${i}" data-v="${v-1}" ${v?'':'disabled'} aria-label="Kurangi">−</button><b>${v}</b><button data-s="${i}" data-v="${v+1}" ${v<15?'':'disabled'} aria-label="Tambah">+</button></div></div>`}).join('')}
+ else if(tab=='rekap'){h=`<h2>Rekap bulanan</h2>${bulan()} <button class="main" id="xl">Unduh spreadsheet</button>${pilih()}`+all.filter(a=>a.k==kls).map(a=>{const t=Object.keys(a.rec).filter(x=>x.startsWith(bln));return person({...a,kelas:t.length+' hari tercatat bulan ini'})}).join('')}
+ else{const c=all.filter(a=>a.status=='Perlu klarifikasi');h=`<h2>Perlu klarifikasi</h2><small>Tanda ini bukan bukti berbohong. Siklus remaja sering belum teratur. Tanyakan secara pribadi, sebaiknya oleh guru perempuan; bila haid lebih dari 7 hari atau jaraknya terus tidak wajar, sarankan periksa lewat UKS atau orang tua.</small><p></p>${c.map(person).join('')||'<div class="row">Belum ada siswi yang ditandai.</div>'}`}
+ $('#view').innerHTML=h;
+ $('#nav').innerHTML=[['home','Beranda'],['catat','Catat'],['rekap','Rekap'],['cek','Analisis']].map(([t,l])=>`<button data-tab="${t}" class="${t==tab?'sel':''}">${l}</button>`).join('');
+}
+async function unduh(){
+ const d=P(bln+'-01'),days=new Date(d.getFullYear(),d.getMonth()+1,0).getDate(),tg=Array.from({length:days},(_,i)=>bln+'-'+String(i+1).padStart(2,'0'));
+ const all=semua(),wb=XLSX.utils.book_new(),sh=(n,r)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(r),n);
+ sh('Rekap',[['Kelas','Nama','Hari tercatat','Hari ke tertinggi','Status (seluruh riwayat)','Keterangan'],...all.map(a=>{const v=tg.map(t=>a.rec[t]||0);return[a.kelas,a.n,v.filter(Boolean).length,Math.max(...v),a.status,a.flag.join('; ')]})]);
+ KELAS.forEach((c,k)=>sh(c.n.replace(/[\\\/?*\[\]:]/g,'-'),[['Nama',...tg.map((t,i)=>i+1)],...c.s.map(n=>[n,...tg.map(t=>get(k,n,t)||'')])]));
+ const name='rekap-haid-'+bln+'.xlsx',data=new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})]);
+ try{const dl=await window.claude?.use('downloads');if(dl)await dl.save({filename:name,data});else{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=name;a.click()}}catch(e){$('#note').textContent='Unduhan dibatalkan atau gagal.'}
+}
+document.onclick=e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset;
+ if(b.id=='go'){const g=$('#guru').value.trim();if(g)cek(g);else note('Isi nama Ibu Guru.');return}
+ if(s.tab){muat().catch(()=>{});tab=s.tab;anak=null}else if(s.k)kls=+s.k;else if(s.go){kls=+s.go;tab='catat'}else if(s.t)tgl=batas(s.t);
+ else if(s.s)save(kls,KELAS[kls].s[s.s],tgl,Math.min(15,+s.v));
+ else if(s.a){const i=s.a.indexOf('|');anak=[+s.a.slice(0,i),s.a.slice(i+1)];scrollTo(0,0)}else if('back'in s)anak=null;else if(b.id=='xl')return unduh();else return;
+ render()};
+document.onchange=e=>{const t=e.target;if(!t.value)return;if(t.id=='tgl'){const n=iso(new Date());tgl=batas(t.value>n?n:t.value)}if(t.id=='bln')bln=t.value;render()};
+let s0;try{s0=JSON.parse(localStorage.getItem('haid'))}catch(e){}
+s0?cek(...s0):masuk();
+setInterval(()=>{if(!document.hidden&&!anak)muat().catch(()=>{})},60000);
+</script></body></html>
